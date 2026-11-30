@@ -1,0 +1,16 @@
+# Plan task P4.7: adapt MoGe-2's output heads to sunrgbd; the encoder and the neck stay frozen.
+# The normal head reads the frozen neck and is left as MoGe trained it.
+name: pointmap_sunrgbd
+track: indoor
+data:
+  scenes: {dataset: sunrgbd, batch_size: 4}
+model:
+  branches: [geometry]
+  num_tokens: 1200
+  init:
+    - {source: moge2, file: $CAGE_DATA/weights/moge-2-vitb-normal/model.pt}
+sources: {points: model, intrinsics: model, gravity: gt, boxes: null, placement: null}
+trainable: [geometry.points_head, geometry.mask_head, geometry.scale_head]
+losses: [pointmap]
+optimizer: {name: adamw, lr: 0.0001, weight_decay: 0.01}
+schedule: {epochs: 10, warmup_steps: 500, decay: {milestones: [7, 9], gamma: 0.1}}

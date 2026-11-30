@@ -1,0 +1,18 @@
+# Plan task P5.4: fine-tune the mesh head so that its meshes, placed in the labeled 3D boxes, lie on the observed
+# depth (scene batches), while Pix3D batches keep the full shape right. Three scene batches for every Pix3D batch.
+# Set the mesh init to the run that plan task P5.3b chose.
+name: mesh_placement
+track: indoor
+data:
+  scenes: {dataset: sunrgbd, batch_size: 2, weight: 3}
+  shapes: {batch_size: 8, occlude: false, weight: 1}
+model:
+  branches: [mesh]
+  init:
+    - {branches: [mesh], file: $CAGE_RUNS/mesh_clean/last.pt}
+sources: {points: gt, intrinsics: gt, gravity: gt, boxes: gt, placement: gt}
+trainable: [mesh.encoder, mesh.decoders]
+frozen_batchnorm: [mesh]
+losses: [joint, mesh]
+optimizer: {name: adam, lr: 0.00001}
+schedule: {epochs: 10}

@@ -1,0 +1,15 @@
+# Plan task P5.3b: fine-tune Total3D's mesh network on Pix3D, on the plain Pix3D crops.
+# The edge classifier (mesh.error_estimators) keeps Total3D's weights. BatchNorm statistics stay Total3D's.
+name: mesh_clean
+track: indoor
+data:
+  shapes: {batch_size: 32, occlude: false}
+model:
+  branches: [mesh]
+  init:
+    - {source: total3d_mesh, branches: [mesh], file: $CAGE_DATA/weights/total3d/pretrained_model.pth}
+trainable: [mesh.encoder, mesh.decoders]
+frozen_batchnorm: [mesh]
+losses: [mesh]
+optimizer: {name: adam, lr: 0.0001}
+schedule: {epochs: 20}

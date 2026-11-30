@@ -12,6 +12,7 @@ torch = pytest.importorskip("torch")
 
 from cage.data.dataset import ObjectShapeDataset, RandomFlip, SceneDataset, collate_scenes
 from cage.data.sample_io import write_sample, write_splits
+from cage.eval.predictions import prediction_dir, write_prediction
 from cage.geometry import frames
 from cage.geometry.boxes import box3d_corners
 from cage.geometry.camera import project_points
@@ -100,6 +101,34 @@ def test_collate_pads_bottom_and_right_and_marks_real_pixels(scene_root):
     assert (batch["depth"][1, 48:] == 0).all()                                # padding is "no measurement"
     assert torch.equal(batch["K"][1], dataset[1]["K"])                        # padding at the bottom and right leaves K valid
     assert len(batch["boxes3d"]) == 2 and batch["boxes3d"][0].shape == (1, 7)
+
+
+def test_collate_stacks_instance_maps_with_zero_padding(scene_root):
+    dataset = SceneDataset("sunrgbd", "train", root=scene_root)
+    batch = collate_scenes([dataset[0], dataset[1]])
+    assert batch["instances"].shape == (2, HEIGHT, WIDTH) and batch["instances"].dtype == torch.int64
+    assert (batch["instances"][1, 48:] == 0).all() and int(batch["instances"][0, 15, 10]) == 1
+    assert batch["has_masks"].tolist() == [True, True]
+
+
+def test_cached_prediction_is_loaded_and_flipped_with_the_sample(scene_root, tmp_path):
+    """point_source adds depth_pred and K_pred from the prediction cache; a flip mirrors both like depth and K."""
+    cache = tmp_path / "cache"
+    depth_pred = np.tile(np.linspace(2.0, 6.0, WIDTH, dtype=np.float32), (HEIGHT, 1))
+    K_pred = np.array([[90.0, 0.0, 47.5], [0.0, 90.0, 31.5], [0.0, 0.0, 1.0]])
+    write_prediction(prediction_dir(cache, "sunrgbd", "train", "a"), depth=depth_pred, K=K_pred)
+    plain = SceneDataset("sunrgbd", "train", root=scene_root, point_source="moge2", cache_root=cache)[0]
+    assert np.allclose(plain["depth_pred"].numpy(), depth_pred, atol=1 / 256) and np.allclose(plain["K_pred"].numpy(), K_pred)
+    flipped = SceneDataset("sunrgbd", "train", root=scene_root, point_source="moge2", cache_root=cache, transform=RandomFlip(p=1.0))[0]
+    assert torch.equal(flipped["depth_pred"], plain["depth_pred"].flip(-1))
+    assert np.allclose(flipped["K_pred"].numpy(), frames.mirror_K(K_pred, WIDTH))
+    batch = collate_scenes([plain])
+    assert batch["depth_pred"].shape == (1, HEIGHT, WIDTH) and batch["K_pred"].shape == (1, 3, 3)
+
+
+def test_missing_cached_prediction_is_an_error_that_names_the_sample(scene_root, tmp_path):
+    with pytest.raises(FileNotFoundError, match="sunrgbd/train/a"):
+        SceneDataset("sunrgbd", "train", root=scene_root, point_source="moge2", cache_root=tmp_path / "empty")[0]
 
 
 def test_object_shape_dataset(tmp_path):

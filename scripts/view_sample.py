@@ -48,6 +48,7 @@ def write_3d(s, out):
 def show(out):
     import open3d as o3d
     from cage.geometry.boxes import BOX_EDGES
+    from cage.geometry.frames import F_OPEN3D
     geoms = [o3d.geometry.TriangleMesh.create_coordinate_frame(size=1.0)]
     if (out / "cloud.ply").exists():
         geoms.append(o3d.io.read_point_cloud(str(out / "cloud.ply")))
@@ -55,9 +56,8 @@ def show(out):
         lines = o3d.geometry.LineSet(o3d.utility.Vector3dVector(c), o3d.utility.Vector2iVector(BOX_EDGES))
         lines.paint_uniform_color((1.0, 0.0, 0.0))
         geoms.append(lines)
-    F = np.diag([1.0, -1.0, -1.0])               # the upright frame has y down; Open3D shows y up
-    for g in geoms:
-        g.rotate(F, center=(0.0, 0.0, 0.0))
+    for g in geoms:                                  # the upright frame has y down; Open3D shows y up
+        g.rotate(F_OPEN3D, center=(0.0, 0.0, 0.0))
     o3d.visualization.draw_geometries(geoms, window_name=str(out))
 
 def main():

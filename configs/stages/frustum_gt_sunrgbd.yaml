@@ -1,0 +1,15 @@
+# Plan task P4.6a: frustum networks on ground-truth depth and jittered ground-truth boxes.
+# The upper bound of the 3D branch (baseline row B3): every input is as good as it can be.
+name: frustum_gt_sunrgbd
+track: indoor
+data:
+  scenes: {dataset: sunrgbd, extra: [], batch_size: 8}
+  point_source: null
+model:
+  branches: [frustum]
+sources: {points: gt, intrinsics: gt, gravity: gt, boxes: gt_jitter, placement: null}
+trainable: [frustum]
+losses: [frustum]
+weight_2d: 0.0
+optimizer: {name: adam, lr: 0.001}
+schedule: {epochs: 200, decay: {every_epochs: 27, gamma: 0.5, min_lr: 0.00001}}

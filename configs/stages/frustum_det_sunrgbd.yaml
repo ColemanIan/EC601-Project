@@ -1,0 +1,17 @@
+# Plan task P4.6d: the first full indoor chain: cached MoGe-2 depth and the frozen detector's boxes.
+# The 2D-3D consistency loss is on; with weight_2d = 0 only its 3D side learns, because the detector is frozen.
+name: frustum_det_sunrgbd
+track: indoor
+data:
+  scenes: {dataset: sunrgbd, extra: [], batch_size: 8}
+  point_source: moge2
+model:
+  branches: [frustum, detector]
+  init:
+    - {branches: [detector], file: $CAGE_RUNS/detector_sunrgbd/last.pt}
+sources: {points: moge2, intrinsics: gt, gravity: gt, boxes: detector, placement: null}
+trainable: [frustum]
+losses: [frustum, consistency]
+weight_2d: 0.0
+optimizer: {name: adam, lr: 0.001}
+schedule: {epochs: 200, decay: {every_epochs: 27, gamma: 0.5, min_lr: 0.00001}}

@@ -3,19 +3,21 @@ import torch
 from torch.utils.data import ConcatDataset, DataLoader, Subset
 from cage.data.dataset import SceneDataset, ObjectShapeDataset, RandomFlip, collate_scenes
 
-def make_loader(name, split, batch_size, classes=None, train=True, num_workers=8, extra=(), transform=None, limit=None):
-    """extra: datasets of the same format concatenated with name. transform: applied to pix3d samples. limit: first N samples."""
+def make_loader(name, split, batch_size, classes=None, train=True, num_workers=8, extra=(), transform=None, limit=None,
+                point_source=None, require_masks=False):
+    """extra: datasets of the same format concatenated with name. transform: applied to pix3d samples. limit: first N
+    samples, without shuffling or flipping (for overfitting checks). point_source: see SceneDataset."""
     if name == "pix3d":
         ds, collate = ObjectShapeDataset(split, classes, transform=transform), None    # the default collate stacks equal shapes
     else:
         flip = RandomFlip() if train and not limit else None
-        ds = SceneDataset(name, split, classes, transform=flip)
+        ds = SceneDataset(name, split, classes, transform=flip, point_source=point_source, require_masks=require_masks)
         if extra:
-            ds = ConcatDataset([ds] + [SceneDataset(n, split, classes, transform=flip) for n in extra])
+            ds = ConcatDataset([ds] + [SceneDataset(n, split, classes, transform=flip, point_source=point_source, require_masks=require_masks) for n in extra])
         collate = collate_scenes
     if limit:
-        ds = Subset(ds, range(limit))
-    return DataLoader(ds, batch_size=batch_size, shuffle=train, drop_last=train, collate_fn=collate,
+        ds = Subset(ds, range(min(limit, len(ds))))
+    return DataLoader(ds, batch_size=batch_size, shuffle=train and not limit, drop_last=train and not limit, collate_fn=collate,
                       num_workers=num_workers, pin_memory=True, persistent_workers=num_workers > 0)
 
 class MixedLoader:

@@ -1,0 +1,19 @@
+# Plan task P6.5: outdoor joint training, stage 2: starts from stage 1; everything learns.
+# The result is the final outdoor model (copy last.pt to $CAGE_RUNS/cage_outdoor/).
+name: joint_outdoor_2
+track: outdoor
+data:
+  scenes: {dataset: kitti_object, extra: [], batch_size: 2, require_masks: true}
+model:
+  branches: [geometry, detector, frustum]
+  gradient_checkpointing: true
+  init:
+    - {source: moge2, file: $CAGE_DATA/weights/moge-2-vitb-normal/model.pt}
+    - {branches: [geometry, detector, frustum], file: $CAGE_RUNS/joint_outdoor_1/last.pt}
+sources: {points: model, intrinsics: model, gravity: gt, boxes: detector, placement: null}
+trainable: [geometry.encoder, geometry.neck, geometry.points_head, geometry.mask_head, geometry.scale_head, detector, frustum]
+frozen_batchnorm: [detector, frustum]
+losses: [detector, pointmap, frustum, consistency, joint]
+weight_2d: 0.5
+optimizer: {name: adamw, lr: 0.0001, weight_decay: 0.01, lr_overrides: {geometry.encoder: 0.00001, geometry.neck: 0.00001}}
+schedule: {epochs: 10, warmup_steps: 200}

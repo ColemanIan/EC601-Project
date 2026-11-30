@@ -1,0 +1,20 @@
+# Plan task P6.4: outdoor joint training, stage 1 (encoder and neck frozen). No layout and no mesh on KITTI.
+# Add extra: [kitti_object_occ] under data.scenes if plan task P4.6 kept the copy-paste data.
+name: joint_outdoor_1
+track: outdoor
+data:
+  scenes: {dataset: kitti_object, extra: [], batch_size: 2, require_masks: true}
+model:
+  branches: [geometry, detector, frustum]
+  init:
+    - {source: moge2, file: $CAGE_DATA/weights/moge-2-vitb-normal/model.pt}
+    - {branches: [geometry], file: $CAGE_RUNS/pointmap_kitti/last.pt}
+    - {branches: [detector], file: $CAGE_RUNS/detector_kitti/last.pt}
+    - {branches: [frustum], file: $CAGE_RUNS/frustum_det_kitti/last.pt}
+sources: {points: model, intrinsics: model, gravity: gt, boxes: detector, placement: null}
+trainable: [geometry.points_head, geometry.mask_head, geometry.scale_head, detector, frustum]
+frozen_batchnorm: [detector, frustum]
+losses: [detector, pointmap, frustum, consistency, joint]
+weight_2d: 0.5
+optimizer: {name: adamw, lr: 0.0001, weight_decay: 0.01}
+schedule: {epochs: 10, warmup_steps: 200}

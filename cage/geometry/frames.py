@@ -53,6 +53,14 @@ SUNRGBD_CLASSES = list(REGISTRY["classes"]["sunrgbd"])
 PIX3D_CLASSES = list(REGISTRY["classes"]["pix3d"])          # index = Total3D's class_id
 NYU40_CLASSES = list(REGISTRY["classes"]["nyu40"])          # index = Total3D's size_cls
 KINS_TO_KITTI_CLASS = dict(REGISTRY["classes"]["kins_to_kitti"])
+SUNRGBD_TO_PIX3D_CLASS = dict(REGISTRY["classes"]["sunrgbd_to_pix3d"])   # which Pix3D shape class the mesh head is told
+
+NUM_HEADING_BINS = int(REGISTRY["box_encoding"]["num_heading_bins"])     # box head: heading = bin * 30 degrees + residual
+NUM_OBJECT_POINTS = int(REGISTRY["box_encoding"]["num_object_points"])   # points kept per object after 3D segmentation
+FRUSTUM_GRID = int(REGISTRY["box_encoding"]["frustum_grid"])             # a frustum is FRUSTUM_GRID x FRUSTUM_GRID pixels
+BOX_EXPAND = float(REGISTRY["box_encoding"]["box_expand"])               # a 2D box grows by this share on every side
+MATCH_IOU = float(REGISTRY["box_encoding"]["match_iou"])                 # 2D IoU for a predicted box to own a label
+MOGE_PIXEL_OFFSET = float(REGISTRY["encodings"]["pixel_center_offset_moge"])
 
 
 # ---------------------------------------------------------------- elementary rotations
@@ -142,6 +150,17 @@ def angle_from_bin(bins, bin_index, residual):
     return float(bins[int(bin_index)].mean() + float(residual) * bin_width)
 
 
+def angle_to_bin(bins, angle):
+    """The inverse of angle_from_bin: angle -> (index of the bin that contains it, residual in bin widths).
+
+    An angle outside every bin goes to the nearest bin, where its residual is beyond +-0.5.
+    """
+    bins = np.asarray(bins, dtype=np.float64)
+    bin_width = bins[0][1] - bins[0][0]
+    bin_index = int(np.clip(np.floor((angle - bins[0][0]) / bin_width), 0, len(bins) - 1))
+    return bin_index, float((angle - bins[bin_index].mean()) / bin_width)
+
+
 def total3d_camera_rotation(pitch, roll):
     """Total3D's cam_R for yaw = 0 (libs/tools.py::R_from_yaw_pitch_roll). Equal to rot_z(pitch) @ rot_x(roll).
 
@@ -201,6 +220,60 @@ def place_model_points(model_points, center, size_lwh, heading):
     return local @ rot_y(heading).T + np.asarray(center)
 
 
+def normalize_to_unit_cube(points):
+    """Points [N, 3] -> the same shape with its bounding box centered at the origin and EVERY axis scaled to [-1, 1].
+
+    Total3D does this to a predicted mesh before placing it (recover_points_to_world_sys), so the mesh fills its
+    box exactly along all three axes. It differs from the Pix3D ground truth, where only the longest axis reaches 1.
+    """
+    points = np.asarray(points, dtype=np.float64)
+    low, high = points.min(axis=0), points.max(axis=0)
+    return (points - (low + high) / 2.0) / np.maximum((high - low) / 2.0, 1e-9)
+
+
+def box_between_upright_frames(box7, R_from, R_to):
+    """A box7 written in the upright frame of gravity rotation R_from -> the same box in the upright frame of R_to.
+
+    Needed when a predicted gravity differs from the true one. The center goes through the camera frame:
+    c_to = R_to R_from^T c_from. The heading is read again from the rotated length axis; the size is unchanged.
+    With a small difference between the two rotations the box stays nearly upright in the new frame.
+    """
+    box7 = np.array(box7, dtype=np.float64)
+    turn = np.asarray(R_to) @ np.asarray(R_from).T
+    box7[:3] = turn @ box7[:3]
+    box7[6] = heading_of(turn @ length_axis(box7[6]))
+    return box7
+
+
+# ---------------------------------------------------------------- MoGe intrinsics
+
+def moge_K_to_pixels(K_normalized, width, height):
+    """MoGe's intrinsics -> CAGE's K in pixels.
+
+    MoGe divides u by the width and v by the height and puts the CENTER of pixel i at (i + 0.5) / width.
+    CAGE puts the center of pixel i at the integer i. So fx = fx_n W, cx = cx_n W - 0.5, and the same for y.
+    """
+    K = np.array(K_normalized, dtype=np.float64)
+    K[0] *= width
+    K[1] *= height
+    K[:2, 2] -= MOGE_PIXEL_OFFSET
+    return K
+
+
+def pixels_to_moge_K(K, width, height):
+    """Inverse of moge_K_to_pixels."""
+    K = np.array(K, dtype=np.float64)
+    K[:2, 2] += MOGE_PIXEL_OFFSET
+    K[0] /= width
+    K[1] /= height
+    return K
+
+
+def fov_x_degrees(K, width):
+    """Horizontal field of view of a camera whose principal point is at the image center: 2 atan(W / (2 fx))."""
+    return float(np.degrees(2.0 * np.arctan(width / (2.0 * np.asarray(K)[0, 0]))))
+
+
 # ---------------------------------------------------------------- frustum frame
 
 def frustum_angle(ray_upright):
@@ -211,6 +284,11 @@ def frustum_angle(ray_upright):
 def to_frustum_frame(points, angle):
     """Rotate points [N, 3] about y so that the ray at `angle` becomes the +z axis: p_F = rot_y(-angle) @ p."""
     return np.asarray(points, dtype=np.float64) @ rot_y(-angle).T
+
+
+def from_frustum_frame(points, angle):
+    """Inverse of to_frustum_frame: p = rot_y(angle) @ p_F."""
+    return np.asarray(points, dtype=np.float64) @ rot_y(angle).T
 
 
 # ---------------------------------------------------------------- horizontal flip

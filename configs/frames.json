@@ -1,6 +1,6 @@
 {
   "about": "CAGE frame registry: the fixed conventions of the project. Axis definitions, axis-change matrices, angle bins, corner orders, encodings and class lists live here and nowhere else; cage/geometry/frames.py loads this file and every other module imports from there. Per-sample matrices (K, R_gravity, t_cam2) are data and live in each sample's meta.json. tests/test_frames.py checks every entry. Units: meters and radians unless a key ends in _deg.",
-  "version": 1,
+  "version": 2,
   "directions": {
     "about": "Shared vocabulary for axis meanings, written as unit vectors in the OpenCV camera frame. 'front' is the object-relative name for 'forward': an object frame is described as if the object faced the camera's forward direction.",
     "right": [1, 0, 0],
@@ -144,7 +144,7 @@
     "grid_sample_align_corners": true
   },
   "classes": {
-    "about": "kitti and sunrgbd are the classes CAGE trains and evaluates on. nyu40 is indexed by Total3D's size_cls. pix3d is indexed by Total3D's class_id. kins_to_kitti maps KINS category names to KITTI label types; 'rider' is absent on purpose (KITTI has no such class).",
+    "about": "kitti and sunrgbd are the classes CAGE trains and evaluates on. nyu40 is indexed by Total3D's size_cls. pix3d is indexed by Total3D's class_id. sunrgbd_to_pix3d gives the Pix3D class whose shape prior the mesh head uses for each SUN RGB-D class (the pairs of Total3D's NYU37_TO_PIX3D_CLS_MAPPING). kins_to_kitti maps KINS category names to KITTI label types; 'rider' is absent on purpose (KITTI has no such class).",
     "kitti": ["Car", "Pedestrian", "Cyclist"],
     "sunrgbd": ["bed", "table", "sofa", "chair", "toilet", "desk", "dresser", "night_stand", "bookshelf", "bathtub"],
     "pix3d": ["misc", "bed", "bookcase", "chair", "desk", "sofa", "table", "tool", "wardrobe"],
@@ -167,7 +167,27 @@
       "misc": "Misc",
       "pedestrian": "Pedestrian",
       "cyclist": "Cyclist"
+    },
+    "sunrgbd_to_pix3d": {
+      "bed": "bed",
+      "table": "table",
+      "sofa": "sofa",
+      "chair": "chair",
+      "toilet": "misc",
+      "desk": "desk",
+      "dresser": "wardrobe",
+      "night_stand": "wardrobe",
+      "bookshelf": "bookcase",
+      "bathtub": "misc"
     }
+  },
+  "box_encoding": {
+    "about": "How the box head writes a 3D box (Frustum PointNets). heading = bin * (2 pi / num_heading_bins) + residual, with the residual in [-pi/num_heading_bins, pi/num_heading_bins); the network regresses residual / (pi / num_heading_bins). size = template * (1 + residual), one template per class (configs/size_templates_<dataset>.json).",
+    "num_heading_bins": 12,
+    "num_object_points": 512,
+    "frustum_grid": 32,
+    "box_expand": 0.1,
+    "match_iou": 0.5
   },
   "worked_examples": {
     "kitti_2011_09_26": {

@@ -1,0 +1,13 @@
+# Plan task F1: the outdoor detector trained with the copy-paste occlusion data as well.
+# Mask R-CNN from COCO weights; torchvision's fine-tuning recipe (SGD, warm-up, two drops).
+name: detector_kitti_occ
+track: outdoor
+data:
+  scenes: {dataset: kitti_object, extra: [kitti_object_occ], batch_size: 4, require_masks: true}
+model:
+  branches: [detector]
+sources: {points: gt, intrinsics: gt, gravity: gt, boxes: detector, placement: null}
+trainable: [detector]
+losses: [detector]
+optimizer: {name: sgd, lr: 0.005, weight_decay: 0.0001}
+schedule: {epochs: 12, warmup_steps: 500, decay: {milestones: [8, 11], gamma: 0.1}}

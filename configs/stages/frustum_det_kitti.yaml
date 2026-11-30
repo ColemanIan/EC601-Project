@@ -1,0 +1,16 @@
+# Plan task P4.6e: the outdoor chain: cached MoGe-2 depth and the frozen detector's boxes.
+name: frustum_det_kitti
+track: outdoor
+data:
+  scenes: {dataset: kitti_object, extra: [], batch_size: 8}
+  point_source: moge2
+model:
+  branches: [frustum, detector]
+  init:
+    - {branches: [detector], file: $CAGE_RUNS/detector_kitti/last.pt}
+sources: {points: moge2, intrinsics: gt, gravity: gt, boxes: detector, placement: null}
+trainable: [frustum]
+losses: [frustum]
+weight_2d: 0.0
+optimizer: {name: adam, lr: 0.001}
+schedule: {epochs: 200, decay: {every_epochs: 53, gamma: 0.5, min_lr: 0.00001}}

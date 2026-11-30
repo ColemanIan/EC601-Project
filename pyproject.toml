@@ -14,3 +14,12 @@ dependencies = [
 
 [tool.setuptools.packages.find]
 include = ["cage*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "data: reads the real datasets under $CAGE_DATA; run on the SCC with  pytest -m data",
+  "slow: builds torchvision's Mask R-CNN on the CPU (about a minute); run with  pytest -m slow",
+  "weights: needs MoGe's checkpoint and code; run on the SCC with  pytest -m weights",
+]
+addopts = "-m 'not data and not slow and not weights' -ra"
