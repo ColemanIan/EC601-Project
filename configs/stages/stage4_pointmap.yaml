@@ -1,9 +1,8 @@
-# Plan task P4.7: adapt MoGe-2's output heads to sunrgbd; the encoder and the neck stay frozen.
-# The normal head reads the frozen neck and is left as MoGe trained it.
-name: pointmap_sunrgbd
-track: indoor
+# Stage 4: adapt MoGe-2's point, mask and scale heads to the CAGE datasets; the encoder and the neck stay frozen.
+# The normal head reads the frozen neck and is left as MoGe-2 trained it.
+name: stage4_pointmap
 data:
-  scenes: {dataset: sunrgbd, batch_size: 4}
+  scenes: {dataset: sunrgbd, extra: [kitti_object], batch_size: 4}
 model:
   branches: [geometry]
   num_tokens: 1200

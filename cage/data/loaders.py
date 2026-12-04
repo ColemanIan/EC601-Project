@@ -18,7 +18,7 @@ def make_loader(name, split, batch_size, classes=None, train=True, num_workers=8
     if limit:
         ds = Subset(ds, range(min(limit, len(ds))))
     return DataLoader(ds, batch_size=batch_size, shuffle=train and not limit, drop_last=train and not limit, collate_fn=collate,
-                      num_workers=num_workers, pin_memory=True, persistent_workers=num_workers > 0)
+                      num_workers=num_workers, pin_memory=torch.cuda.is_available(), persistent_workers=num_workers > 0)
 
 class MixedLoader:
     """Yields (name, batch). Each step draws one dataset with probability proportional to its weight."""

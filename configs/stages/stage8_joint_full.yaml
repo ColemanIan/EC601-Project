@@ -1,0 +1,21 @@
+# Stage 8: joint training of all branches. Starts from stage 7; the encoder and neck learn too, at one tenth of the
+# learning rate. The detector's first convolution and first ResNet stage (torchvision's default) and the mesh edge
+# classifier (no loss term reaches it) keep their pretrained weights.
+# The result is the final CAGE model (copy last.pt to $CAGE_RUNS/cage/).
+name: stage8_joint_full
+data:
+  scenes: {dataset: sunrgbd, extra: [kitti_object], batch_size: 2, require_masks: true, weight: 3}
+  shapes: {batch_size: 8, occlude: false, weight: 1}
+model:
+  branches: [geometry, detector, frustum, layout, mesh]
+  gradient_checkpointing: true
+  init:
+    - {source: moge2, file: $CAGE_DATA/weights/moge-2-vitb-normal/model.pt}
+    - {branches: [geometry, detector, frustum, layout, mesh], file: $CAGE_RUNS/stage7_joint/last.pt}
+sources: {points: model, intrinsics: model, gravity: model, boxes: detector, placement: model}
+trainable: [geometry.encoder, geometry.neck, geometry.points_head, geometry.mask_head, geometry.scale_head, detector.backbone.body.layer2, detector.backbone.body.layer3, detector.backbone.body.layer4, detector.backbone.fpn, detector.rpn, detector.roi_heads, frustum, layout, mesh.encoder, mesh.decoders]
+frozen_batchnorm: [detector, frustum, mesh]
+losses: [detector, pointmap, frustum, consistency, layout, joint, mesh]
+weight_2d: 0.5
+optimizer: {name: adamw, lr: 0.0001, weight_decay: 0.0001, lr_overrides: {geometry.encoder: 0.00001, geometry.neck: 0.00001, mesh: 0.00001}}
+schedule: {epochs: 10, warmup_steps: 200}

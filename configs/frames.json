@@ -144,7 +144,7 @@
     "grid_sample_align_corners": true
   },
   "classes": {
-    "about": "kitti and sunrgbd are the classes CAGE trains and evaluates on. nyu40 is indexed by Total3D's size_cls. pix3d is indexed by Total3D's class_id. sunrgbd_to_pix3d gives the Pix3D class whose shape prior the mesh head uses for each SUN RGB-D class (the pairs of Total3D's NYU37_TO_PIX3D_CLS_MAPPING). kins_to_kitti maps KINS category names to KITTI label types; 'rider' is absent on purpose (KITTI has no such class).",
+    "about": "CAGE is one model for all scenes. Its class list is sunrgbd followed by kitti (13 classes; cage.geometry.frames.CAGE_CLASSES); each dataset is scored on its own classes. nyu40 is indexed by Total3D's size_cls. pix3d is indexed by Total3D's class_id. sunrgbd_to_pix3d gives the Pix3D class whose shape prior the mesh head uses for each SUN RGB-D class (the pairs of Total3D's NYU37_TO_PIX3D_CLS_MAPPING). kitti_to_pix3d does the same for the KITTI classes: Pix3D has no vehicle or person class, so all three use 'misc' and their meshes have no shape supervision. kins_to_kitti maps KINS category names to KITTI label types; 'rider' is absent on purpose (KITTI has no such class).",
     "kitti": ["Car", "Pedestrian", "Cyclist"],
     "sunrgbd": ["bed", "table", "sofa", "chair", "toilet", "desk", "dresser", "night_stand", "bookshelf", "bathtub"],
     "pix3d": ["misc", "bed", "bookcase", "chair", "desk", "sofa", "table", "tool", "wardrobe"],
@@ -179,7 +179,8 @@
       "night_stand": "wardrobe",
       "bookshelf": "bookcase",
       "bathtub": "misc"
-    }
+    },
+    "kitti_to_pix3d": {"Car": "misc", "Pedestrian": "misc", "Cyclist": "misc"}
   },
   "box_encoding": {
     "about": "How the box head writes a 3D box (Frustum PointNets). heading = bin * (2 pi / num_heading_bins) + residual, with the residual in [-pi/num_heading_bins, pi/num_heading_bins); the network regresses residual / (pi / num_heading_bins). size = template * (1 + residual), one template per class (configs/size_templates_<dataset>.json).",

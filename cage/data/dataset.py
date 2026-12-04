@@ -21,7 +21,7 @@ from cage.config import CACHE, PROCESSED
 from cage.data.occlusion import occlude_array
 from cage.data.sample_io import read_sample, read_split
 from cage.eval.predictions import prediction_dir, read_prediction
-from cage.geometry.frames import KITTI_CLASSES, M_MIRROR, SUNRGBD_CLASSES   # the class lists are re-exported from here
+from cage.geometry.frames import KITTI_CLASSES, M_MIRROR, SUNRGBD_CLASSES  # noqa: F401  (the class lists are re-exported: version 1 code imports them from here)
 
 
 def box7(b):

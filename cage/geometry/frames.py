@@ -54,6 +54,11 @@ PIX3D_CLASSES = list(REGISTRY["classes"]["pix3d"])          # index = Total3D's 
 NYU40_CLASSES = list(REGISTRY["classes"]["nyu40"])          # index = Total3D's size_cls
 KINS_TO_KITTI_CLASS = dict(REGISTRY["classes"]["kins_to_kitti"])
 SUNRGBD_TO_PIX3D_CLASS = dict(REGISTRY["classes"]["sunrgbd_to_pix3d"])   # which Pix3D shape class the mesh head is told
+KITTI_TO_PIX3D_CLASS = dict(REGISTRY["classes"]["kitti_to_pix3d"])       # all 'misc': Pix3D has no vehicle or person class
+# CAGE is one model for all scenes. Its class list is SUN RGB-D's followed by KITTI's; the index in this list is the
+# class id in the detector (plus 1 for background), in the frustum networks' one-hot vector and in the size templates.
+CAGE_CLASSES = SUNRGBD_CLASSES + KITTI_CLASSES
+SHAPE_CLASS = {**SUNRGBD_TO_PIX3D_CLASS, **KITTI_TO_PIX3D_CLASS}              # CAGE class -> Pix3D shape class of the mesh head
 
 NUM_HEADING_BINS = int(REGISTRY["box_encoding"]["num_heading_bins"])     # box head: heading = bin * 30 degrees + residual
 NUM_OBJECT_POINTS = int(REGISTRY["box_encoding"]["num_object_points"])   # points kept per object after 3D segmentation

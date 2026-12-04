@@ -153,12 +153,13 @@ def encode_heading(heading, num_bins=frames.NUM_HEADING_BINS):
     bin_width = 2.0 * math.pi / num_bins
     shifted = torch.remainder(torch.remainder(heading, 2.0 * math.pi) + bin_width / 2.0, 2.0 * math.pi)
     bin_index = torch.clamp(torch.floor(shifted / bin_width).long(), max=num_bins - 1)
-    return bin_index, (shifted - (bin_index * bin_width + bin_width / 2.0)) / (bin_width / 2.0)
+    bin_center = bin_index.to(heading.dtype) * bin_width + bin_width / 2.0     # .to(): long * float would be float32
+    return bin_index, (shifted - bin_center) / (bin_width / 2.0)
 
 
 def decode_heading(bin_index, residual_normalized, num_bins=frames.NUM_HEADING_BINS):
     bin_width = 2.0 * math.pi / num_bins
-    return wrap_angle(bin_index * bin_width + residual_normalized * (bin_width / 2.0))
+    return wrap_angle(bin_index.to(residual_normalized.dtype) * bin_width + residual_normalized * (bin_width / 2.0))
 
 
 def encode_size(size_lwh, template_lwh):

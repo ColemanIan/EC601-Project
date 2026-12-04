@@ -1,0 +1,23 @@
+# Ablation: stage 7 with frozen, cached MoGe-3 depth in place of the trainable MoGe-2 heads.
+# The geometry branch still runs, frozen, because the layout head reads its features.
+name: ablation_moge3
+data:
+  scenes: {dataset: sunrgbd, extra: [kitti_object], batch_size: 2, require_masks: true, weight: 3}
+  shapes: {batch_size: 8, occlude: false, weight: 1}
+  point_source: moge3
+model:
+  branches: [geometry, detector, frustum, layout, mesh]
+  init:
+    - {source: moge2, file: $CAGE_DATA/weights/moge-2-vitb-normal/model.pt}
+    - {branches: [geometry], file: $CAGE_RUNS/stage4_pointmap/last.pt}
+    - {branches: [detector], file: $CAGE_RUNS/stage1_detector/last.pt}
+    - {branches: [frustum], file: $CAGE_RUNS/stage3_frustum_detected/last.pt}
+    - {branches: [layout], file: $CAGE_RUNS/stage5_layout/last.pt}
+    - {branches: [mesh], file: $CAGE_RUNS/stage6b_mesh_placement/last.pt}
+sources: {points: moge3, intrinsics: gt, gravity: model, boxes: detector, placement: model}
+trainable: [detector.backbone.body.layer2, detector.backbone.body.layer3, detector.backbone.body.layer4, detector.backbone.fpn, detector.rpn, detector.roi_heads, frustum, layout, mesh.encoder, mesh.decoders]
+frozen_batchnorm: [detector, frustum, mesh]
+losses: [detector, frustum, consistency, layout, joint, mesh]
+weight_2d: 0.5
+optimizer: {name: adamw, lr: 0.0001, weight_decay: 0.0001, lr_overrides: {mesh: 0.00001}}
+schedule: {epochs: 10, warmup_steps: 200}

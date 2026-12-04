@@ -1,0 +1,18 @@
+# Stage 3: the frustum networks on predicted inputs: the frozen detector's boxes and masks over cached MoGe-2 point maps.
+# Starts from stage 2. KITTI joins here, so the three KITTI classes are first learned in this stage.
+# The 2D-3D consistency loss is on; with weight_2d = 0 only its 3D side learns (the detector is frozen).
+name: stage3_frustum_detected
+data:
+  scenes: {dataset: sunrgbd, extra: [kitti_object], batch_size: 8}
+  point_source: moge2
+model:
+  branches: [frustum, detector]
+  init:
+    - {branches: [detector], file: $CAGE_RUNS/stage1_detector/last.pt}
+    - {branches: [frustum], file: $CAGE_RUNS/stage2_frustum_labeled/last.pt}
+sources: {points: moge2, intrinsics: gt, gravity: gt, boxes: detector, placement: null}
+trainable: [frustum]
+losses: [frustum, consistency]
+weight_2d: 0.0
+optimizer: {name: adam, lr: 0.001}
+schedule: {epochs: 200, decay: {every_epochs: 27, gamma: 0.5, min_lr: 0.00001}}

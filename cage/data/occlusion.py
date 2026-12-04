@@ -1,5 +1,5 @@
 """Occlusion data (plan task D6). Run once on the SCC:
-python -m cage.data.occlusion kitti    # processed/kitti_object_occ: copy-paste samples for the outdoor track
+python -m cage.data.occlusion kitti    # processed/kitti_object_occ: copy-paste samples of KITTI scenes (optional training data)
 python -m cage.data.occlusion indoor   # processed/occluders_indoor: cut-outs for OccludeCrop on the indoor track
 """
 import argparse

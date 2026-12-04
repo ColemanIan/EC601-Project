@@ -1,7 +1,7 @@
-# Plan task P4.6a: frustum networks on ground-truth depth and jittered ground-truth boxes.
-# The upper bound of the 3D branch (baseline row B3): every input is as good as it can be.
-name: frustum_gt_sunrgbd
-track: indoor
+# Stage 2: the frustum networks on labeled inputs: sensor depth and labeled 2D boxes, randomly shifted and rescaled.
+# SUN RGB-D only: a frustum is read on a pixel grid, which needs dense depth, and KITTI's LiDAR depth is sparse.
+# The result is also the upper bound of the 3D branch (every input is as good as it can be).
+name: stage2_frustum_labeled
 data:
   scenes: {dataset: sunrgbd, extra: [], batch_size: 8}
   point_source: null

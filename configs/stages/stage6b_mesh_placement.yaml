@@ -1,0 +1,18 @@
+# Stage 6, part b: fine-tune the mesh head so that its meshes, placed in the labeled 3D boxes, lie on the observed
+# depth (scene batches), while Pix3D batches keep the full shape right. Three scene batches for every Pix3D batch.
+# KITTI objects use the Pix3D shape class 'misc'; the observed LiDAR points are their only shape signal.
+# Set the mesh init to the part-a run that was kept.
+name: stage6b_mesh_placement
+data:
+  scenes: {dataset: sunrgbd, extra: [kitti_object], batch_size: 2, weight: 3}
+  shapes: {batch_size: 8, occlude: false, weight: 1}
+model:
+  branches: [mesh]
+  init:
+    - {branches: [mesh], file: $CAGE_RUNS/stage6a_mesh_shapes/last.pt}
+sources: {points: gt, intrinsics: gt, gravity: gt, boxes: gt, placement: gt}
+trainable: [mesh.encoder, mesh.decoders]
+frozen_batchnorm: [mesh]
+losses: [joint, mesh]
+optimizer: {name: adam, lr: 0.00001}
+schedule: {epochs: 10}

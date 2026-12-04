@@ -1,12 +1,11 @@
-# Plan task P4.6c: as P4.6a, with the cached MoGe-3 depth (baseline row B4).
-name: frustum_moge3_sunrgbd
-track: indoor
+# Baseline: stage 2 with the cached MoGe-2 depth in place of the sensor depth (labeled boxes). Not part of the chain.
+name: baseline_frustum_moge2
 data:
   scenes: {dataset: sunrgbd, extra: [], batch_size: 8}
-  point_source: moge3
+  point_source: moge2
 model:
   branches: [frustum]
-sources: {points: moge3, intrinsics: gt, gravity: gt, boxes: gt_jitter, placement: null}
+sources: {points: moge2, intrinsics: gt, gravity: gt, boxes: gt_jitter, placement: null}
 trainable: [frustum]
 losses: [frustum]
 weight_2d: 0.0

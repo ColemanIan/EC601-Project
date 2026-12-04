@@ -1,9 +1,8 @@
-# Plan task P5.3b: fine-tune Total3D's mesh network on Pix3D, on the plain Pix3D crops.
+# Stage 6, part a: fine-tune Total3D's mesh network on Pix3D, with occluders pasted over half of the crops (an alternative to stage6a_mesh_shapes).
 # The edge classifier (mesh.error_estimators) keeps Total3D's weights. BatchNorm statistics stay Total3D's.
-name: mesh_clean
-track: indoor
+name: stage6a_mesh_shapes_occluded
 data:
-  shapes: {batch_size: 32, occlude: false}
+  shapes: {batch_size: 32, occlude: true}
 model:
   branches: [mesh]
   init:

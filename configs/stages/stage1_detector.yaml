@@ -1,0 +1,13 @@
+# Stage 1: the 2D detector. Mask R-CNN from COCO weights, fine-tuned on the 13 CAGE classes with torchvision's
+# fine-tuning recipe (SGD, warm-up, two drops). SUN RGB-D and KITTI images are mixed in every batch.
+# Optional: add kitti_object_occ to `extra` to train with the copy-paste occlusion data as well.
+name: stage1_detector
+data:
+  scenes: {dataset: sunrgbd, extra: [kitti_object], batch_size: 4, require_masks: true}
+model:
+  branches: [detector]
+sources: {points: gt, intrinsics: gt, gravity: gt, boxes: detector, placement: null}
+trainable: [detector.backbone.body.layer2, detector.backbone.body.layer3, detector.backbone.body.layer4, detector.backbone.fpn, detector.rpn, detector.roi_heads]
+losses: [detector]
+optimizer: {name: sgd, lr: 0.005, weight_decay: 0.0001}
+schedule: {epochs: 12, warmup_steps: 500, decay: {milestones: [8, 11], gamma: 0.1}}
