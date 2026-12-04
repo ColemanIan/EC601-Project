@@ -11,7 +11,6 @@ What the loop guarantees, whatever the stage:
   - a killed job resumes from $CAGE_RUNS/<name>/last.pt, written after every epoch
 """
 import json
-import math
 import time
 
 import torch
@@ -20,21 +19,25 @@ from cage.config import REPO, RUNS, resolve
 from cage.data.dataset import OccludeCrop
 from cage.data.loaders import MixedLoader, make_loader
 from cage.losses.terms import scene_terms, shape_terms, weighted_total
-from cage.models.scene import TRACK_CLASSES, CAGEModel
+from cage.geometry.frames import CAGE_CLASSES
+from cage.models.scene import CAGEModel
 from cage.train import checkpoint
 from cage.train.freeze import describe, format_description, parameter_groups, train_mode
 from cage.train.stages import lr_factor, term_weights
 
-TRACK_DATASET = {"indoor": "sunrgbd", "outdoor": "kitti_object"}
+# The size templates of the 13 classes come from the two datasets that label them; the room statistics from SUN RGB-D.
+TEMPLATE_DATASETS = ("sunrgbd", "kitti_object")
 SPHERE_TEMPLATE = "$REPO/total3d/data/sphere2562.pkl"
 GRADIENT_CLIP = 1.0                     # the gradient's norm is scaled down to this when it is larger
 LOG_EVERY = 20                          # steps
 
 
-def read_templates(track):
-    """configs/size_templates_<dataset>.json (written by scripts/size_templates.py) -> (class sizes [k, 3], layout stats or None)."""
-    stats = json.loads((REPO / "configs" / f"size_templates_{TRACK_DATASET[track]}.json").read_text())
-    return [stats["classes"][name] for name in TRACK_CLASSES[track]], stats.get("layout")
+def read_templates():
+    """The two configs/size_templates_<dataset>.json files (written by scripts/size_templates.py) ->
+    (class sizes [13, 3] in the order of CAGE_CLASSES, SUN RGB-D's layout statistics)."""
+    stats = [json.loads((REPO / "configs" / f"size_templates_{dataset}.json").read_text()) for dataset in TEMPLATE_DATASETS]
+    sizes = {name: size for per_dataset in stats for name, size in per_dataset["classes"].items()}
+    return [sizes[name] for name in CAGE_CLASSES], stats[0].get("layout")
 
 
 def build_model(stage, pretrained_detector=True):
@@ -44,9 +47,9 @@ def build_model(stage, pretrained_detector=True):
     from cage.models.mesh import MeshNet
     from cage.models.moge2 import MoGe2
     from cage.models.pointnet import FrustumNets
-    branches, track = stage["model"]["branches"], stage["track"]
+    branches = stage["model"]["branches"]
     init = stage["model"].get("init", [])
-    templates, layout_stats = read_templates(track)
+    templates, layout_stats = read_templates()
     parts = {}
     if "geometry" in branches:
         moge_file = next(entry["file"] for entry in init if entry.get("source") == "moge2")
@@ -54,7 +57,7 @@ def build_model(stage, pretrained_detector=True):
         if stage["model"].get("gradient_checkpointing"):
             parts["geometry"].encoder.enable_gradient_checkpointing()
     if "detector" in branches:
-        parts["detector"] = build_detector(len(TRACK_CLASSES[track]), track, pretrained_detector)
+        parts["detector"] = build_detector(len(CAGE_CLASSES), pretrained_detector)
     if "frustum" in branches:
         parts["frustum"] = FrustumNets(templates)
     if "layout" in branches:
@@ -63,7 +66,7 @@ def build_model(stage, pretrained_detector=True):
         parts["layout"] = LayoutHead(feature_dim, layout_stats["center"], layout_stats["size_lwh"])
     if "mesh" in branches:
         parts["mesh"] = MeshNet(resolve(SPHERE_TEMPLATE))
-    model = CAGEModel(track, num_tokens=stage["model"].get("num_tokens", 1200), **parts)
+    model = CAGEModel(num_tokens=stage["model"].get("num_tokens", 1200), **parts)
     for entry in init:
         if entry.get("source") != "moge2":
             loaded = checkpoint.load_init(model, entry, resolve(entry["file"]))
@@ -77,7 +80,7 @@ def build_loader(stage, limit=None, workers=8):
     data, loaders, weights = stage["data"], {}, {}
     if data.get("scenes"):
         scenes = data["scenes"]
-        loaders["scenes"] = make_loader(scenes["dataset"], "train", scenes["batch_size"], TRACK_CLASSES[stage["track"]], extra=scenes.get("extra", ()),
+        loaders["scenes"] = make_loader(scenes["dataset"], "train", scenes["batch_size"], CAGE_CLASSES, extra=scenes.get("extra", ()),
                                         limit=limit, num_workers=workers, point_source=data.get("point_source"),
                                         require_masks=scenes.get("require_masks", False))
         weights["scenes"] = scenes.get("weight", 1)
@@ -163,16 +166,16 @@ def train(stage, limit=None, max_steps=None, device="cuda", workers=8, log_every
             if not torch.is_tensor(total) or not total.requires_grad:   # a batch without labels for any listed term
                 scheduler.step()
                 continue
-            if not math.isfinite(float(total)):
-                raise FloatingPointError(f"step {step}: loss is not finite: " + ", ".join(f"{k}={float(v):.4g}" for k, v in terms.items()))
+            if not torch.isfinite(total.detach()):
+                raise FloatingPointError(f"step {step}: loss is not finite: " + ", ".join(f"{k}={float(v.detach()):.4g}" for k, v in terms.items()))
             optimizer.zero_grad(set_to_none=True)
             total.backward()
             torch.nn.utils.clip_grad_norm_(trainable, GRADIENT_CLIP)
             optimizer.step()
             scheduler.step()
             if step % log_every == 0 or max_steps:
-                record = {"epoch": epoch, "step": step, "kind": kind, "lr": optimizer.param_groups[0]["lr"], "total": float(total),
-                          **{name: float(value) for name, value in terms.items()}}
+                record = {"epoch": epoch, "step": step, "kind": kind, "lr": optimizer.param_groups[0]["lr"], "total": float(total.detach()),
+                          **{name: float(value.detach()) for name, value in terms.items()}}
                 with open(run / "log.jsonl", "a") as log:
                     log.write(json.dumps(record) + "\n")
                 print(" ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in record.items()), flush=True)

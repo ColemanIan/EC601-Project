@@ -17,7 +17,6 @@ The numpy reference of the alignment is cage/geometry/alignment.py; tests/test_l
 import math
 
 import torch
-import torch.nn.functional as F
 
 from cage.geometry import torch_ops as tg
 
@@ -83,51 +82,70 @@ def angle_between(a, b):
     return torch.atan2(torch.cross(a, b, dim=-1).norm(dim=-1), (a * b).sum(dim=-1))
 
 
+def smooth_l1(error, beta):
+    """Quadratic below beta, linear above, continuous at beta: 0.5 e^2 / beta, or e - 0.5 beta. (MoGe's _smooth.)"""
+    return torch.where(error < beta, 0.5 * error.square() / beta, error - 0.5 * beta)
+
+
 def edge_loss(pred_points, true_points, valid):
     """Compare the DIRECTION of the step from each pixel to its neighbor (down and right) in the two point maps.
 
     This penalizes wrong surface orientation and blurred depth edges, and needs no alignment: directions do not
-    change under a scale, and a shift along z changes them little. Angles are clamped to [0.1, 90] degrees.
-    pred_points, true_points [B, H, W, 3]; valid [B, H, W]. Follows moge/train/losses.py::edge_loss.
+    change under a scale, and a shift along z changes them little. The angle between the two steps is clamped to
+    [0.1, 90] degrees and passed through smooth_l1 with beta = 3 degrees, so small angles count quadratically.
+    pred_points, true_points [B, H, W, 3]; valid [B, H, W]. Ported from moge/train/losses.py::edge_loss.
     """
-    low, high = math.radians(0.1), math.radians(90.0)
+    low, high, beta = math.radians(0.1), math.radians(90.0), math.radians(3.0)
     total = 0.0
     for axis in (1, 2):                                                             # neighbors along rows, then columns
         both = valid & valid.roll(-1, dims=axis)
         both = both[:, :-1] if axis == 1 else both[:, :, :-1]
         angle = angle_between(torch.diff(pred_points, dim=axis), torch.diff(true_points, dim=axis)).clamp(low, high)
-        total = total + (angle * both).mean(dim=(1, 2))
+        total = total + (smooth_l1(angle, beta) * both).mean(dim=(1, 2))
     return (total / min(pred_points.shape[1:3])).mean()
 
 
-def pointmap_terms(geometry, batch):
-    """Unweighted loss terms of the geometry branch -> {name: scalar}.
+def supervises_depth(meta):
+    """False for a frame of the KITTI depth benchmark's validation drives. Those drives are kitti_depth_val's test
+    frames, so their depth must not reach any loss (plan task P4.7, step 3), even when the frame also belongs to
+    kitti_object."""
+    return meta.get("depth_bench_split") != "val"
 
-    geometry: MoGe2's output for the batch, padded to the batch's size, with 'image_valid' bool [B, H, W] marking
-    real (not padded) pixels. batch: a collated scene batch with depth, K and pixel_valid.
-      pointmap_global   the aligned, depth-weighted L1 error described at the top of this file
-      pointmap_edge     edge_loss
+
+def pointmap_terms(geometry, batch):
+    """Unweighted loss terms of the geometry branch -> {name: scalar}, following MoGe-2's loss groups
+    (moge/configs/train/v2.json): group B for depth-sensor data, group C for LiDAR data.
+
+    geometry: points [B, H, W, 3] (affine), mask [B, H, W], metric_scale [B], padded to the batch's size.
+    batch: a collated scene batch with depth, K, pixel_valid and meta.
+      pointmap_global   the aligned, depth-weighted L1 error described at the top of this file    (groups B and C)
       pointmap_scale    (log metric_scale - log s*)^2: the scale head learns the scale that aligns its own point map
-      pointmap_mask     binary cross-entropy of the mask toward "this pixel has a depth measurement"; only for dense
-                        ground truth (not from LiDAR), because a sparse LiDAR map says nothing about the pixels between its points
+                                                                                                    (groups B and C)
+      pointmap_edge     edge_loss; dense depth only, as MoGe applies it only to group B
+      pointmap_mask     -log(mask) at every pixel with a depth measurement, divided by the image's pixel count
+                        (MoGe's mask_bce_loss with no negative pixels: neither dataset labels sky or other
+                        infinite regions, so a pixel without depth says nothing)                    (groups B and C)
+    Frames for which supervises_depth is false contribute nothing. A term is absent when no frame qualifies.
     """
     true_points = tg.unproject_depth(batch["depth"], batch["K"])
-    valid = (batch["depth"] > 0) & batch["pixel_valid"]
-    losses, scale_errors = [], []
+    supervised = torch.tensor([supervises_depth(meta) for meta in batch["meta"]], device=true_points.device)
+    dense = torch.tensor([meta["depth_source"] not in SPARSE_DEPTH_SOURCES for meta in batch["meta"]], device=true_points.device)
+    valid = (batch["depth"] > 0) & batch["pixel_valid"] & supervised[:, None, None]
+    global_losses, scale_errors, mask_losses = [], [], []
     for b in range(len(true_points)):
         if valid[b].sum() < 16:
             continue
         loss, scale, _ = global_loss(geometry["points"][b], true_points[b], valid[b])
-        losses.append(loss)
+        global_losses.append(loss)
         if scale > 0:
             scale_errors.append((geometry["metric_scale"][b].log() - scale.log()) ** 2)
-    zero = geometry["points"].sum() * 0.0
-    terms = {"pointmap_global": torch.stack(losses).mean() if losses else zero,
-             "pointmap_scale": torch.stack(scale_errors).mean() if scale_errors else zero,
-             "pointmap_edge": edge_loss(geometry["points"], true_points, valid)}
-    dense = torch.tensor([meta["depth_source"] not in SPARSE_DEPTH_SOURCES for meta in batch["meta"]], device=valid.device)
-    if dense.any():
-        pixels = batch["pixel_valid"][dense]
-        terms["pointmap_mask"] = F.binary_cross_entropy(geometry["mask"][dense][pixels].clamp(1e-6, 1 - 1e-6),
-                                                        (batch["depth"][dense] > 0)[pixels].to(geometry["mask"].dtype))
+        measured = geometry["mask"][b][valid[b]].clamp(1e-6, 1.0)
+        mask_losses.append(-measured.log().sum() / batch["pixel_valid"][b].sum())
+    terms = {}
+    for name, values in (("pointmap_global", global_losses), ("pointmap_scale", scale_errors), ("pointmap_mask", mask_losses)):
+        if values:
+            terms[name] = torch.stack(values).mean()
+    edge_rows = dense & (valid.flatten(1).sum(dim=1) >= 16)
+    if edge_rows.any():
+        terms["pointmap_edge"] = edge_loss(geometry["points"][edge_rows], true_points[edge_rows], valid[edge_rows])
     return terms

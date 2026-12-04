@@ -1,10 +1,10 @@
 """CAGEModel: every branch of CAGE in one module, connected in one compute graph (plan task P5.5).
 
   image --geometry (MoGe-2)--> point map, intrinsics, mask, global feature
-        --layout head-------->  camera tilt (R_gravity) and the room box            [indoor track]
+        --layout head-------->  camera tilt (R_gravity) and the room box
         --detector----------->  2D boxes, classes, mask probabilities
   point map + boxes --lift--> frustums --frustum networks--> 3D boxes
-  image crops --mesh head---> meshes, placed in the 3D boxes                          [indoor track]
+  image crops --mesh head---> meshes, placed in the 3D boxes
 
 A branch can be absent (None): a stage builds only the branches it needs. Where a branch's output is needed but the
 branch is absent or not trusted yet, the `sources` argument of forward names a stand-in, which is how each part is
@@ -27,14 +27,12 @@ import torch.nn as nn
 from torchvision.ops import roi_align
 
 from cage.geometry import torch_ops as tg
-from cage.geometry.frames import KITTI_CLASSES, PIX3D_CLASSES, SUNRGBD_CLASSES, SUNRGBD_TO_PIX3D_CLASS
+from cage.geometry.frames import CAGE_CLASSES, PIX3D_CLASSES, SHAPE_CLASS
 from cage.models import frustum as lifter
 from cage.models import instance2d
 from cage.models.mesh import CROP_SIZE
 from cage.models.moge2 import metric_point_map
 from cage.train.stages import SOURCE_CHOICES
-
-TRACK_CLASSES = {"indoor": SUNRGBD_CLASSES, "outdoor": KITTI_CLASSES}
 
 
 def trains(module):
@@ -43,16 +41,14 @@ def trains(module):
 
 
 class CAGEModel(nn.Module):
-    def __init__(self, track, geometry=None, detector=None, frustum=None, layout=None, mesh=None, num_tokens=1200,
+    def __init__(self, geometry=None, detector=None, frustum=None, layout=None, mesh=None, num_tokens=1200,
                  score_threshold=0.5):
         super().__init__()
-        assert track in TRACK_CLASSES
-        self.track, self.classes = track, TRACK_CLASSES[track]
+        self.classes = CAGE_CLASSES                 # one model for all scenes: SUN RGB-D's classes, then KITTI's
         self.geometry, self.detector, self.frustum, self.layout, self.mesh = geometry, detector, frustum, layout, mesh
         self.num_tokens, self.score_threshold = num_tokens, score_threshold
-        if track == "indoor":                       # which Pix3D shape class the mesh head is told for each CAGE class
-            self.register_buffer("shape_class", torch.tensor([PIX3D_CLASSES.index(SUNRGBD_TO_PIX3D_CLASS[c]) for c in self.classes]),
-                                 persistent=False)
+        # which Pix3D shape class the mesh head is told for each CAGE class (KITTI's classes: 'misc', no shape supervision)
+        self.register_buffer("shape_class", torch.tensor([PIX3D_CLASSES.index(SHAPE_CLASS[c]) for c in self.classes]), persistent=False)
 
     # ------------------------------------------------------------------ scene-level branches
 

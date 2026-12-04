@@ -1,15 +1,33 @@
 """The frustum lifter (plan tasks F2.3 to F2.5): from 2D boxes and a point map to per-object point sets.
 
-A frustum is the part of space that projects into an object's 2D box. CAGE's point map has one 3D point per pixel,
-so a frustum is a crop of the point map: a FRUSTUM_GRID x FRUSTUM_GRID grid of pixels inside the box, read with
-grid_sample. Gradients flow back through the crop into the point map and into the 2D mask probabilities.
+WHERE IT SITS IN CAGE
+  detector (or labels) --2D boxes, mask probabilities--+
+  geometry (or labels) --point map, K-------------------+--> [this lifter] --frustums--> FrustumNets (pointnet.py)
+  layout head (or labels) --R_gravity------------------+
+  It has NO weights. It is plain geometry: sampling, rotation, and the bookkeeping that pairs each box with its
+  labeled object. Gradients pass through it, into the point map (MoGe) and into the mask probabilities (detector).
 
-Vocabulary used by every function here:
-  proposals   the 2D boxes to lift, from the ground truth (teacher forcing) or from the detector:
-              boxes [N, 4], class_index [N], scores [N], mask_probs [N, 1, H, W], batch_idx [N], match [N]
-              match[n] is the index of the labeled object (within its image) that box n stands for, or -1
-  frustums    what lift_frustums returns: xyz [N, M, 3] in each frustum's frame, features [N, M, 4] (RGB and the 2D
-              mask probability), valid [N, M], pixel_index [N, M], angle [N], batch_idx [N];  M = FRUSTUM_GRID^2
+WHAT A FRUSTUM IS
+  The part of space that projects into an object's 2D box. CAGE's point map has one 3D point per pixel, so a
+  frustum is a crop of the point map: a FRUSTUM_GRID x FRUSTUM_GRID (32 x 32 = 1,024) grid of pixels laid evenly over
+  the box after the box has grown by BOX_EXPAND (10%) on every side. Each grid pixel gives one point with seven
+  numbers: x, y, z in the frustum frame; r, g, b in [0, 1]; and the 2D mask probability of that pixel.
+  The frustum frame: camera frame -> upright frame (p_U = R_gravity p_C) -> turned about the vertical axis by the
+  angle of the ray through the box center, so that the ray lies on +z (p_F = R_y(-angle) p_U). Every object is then
+  seen "straight ahead", and the networks need not learn each shape once per viewing direction.
+
+DATA IN (for N boxes over B images of size H x W)
+  points [B, H, W, 3] camera frame, meters; valid bool [B, H, W]; image [B, 3, H, W]; K, R_gravity [B, 3, 3]
+  proposals  boxes [N, 4] (x0, y0, x1, y1) pixels; class_index [N]; scores [N]; mask_probs [N, 1, H, W];
+             batch_idx [N] the image of each box; match [N] the index of the labeled object (within its image) that
+             box n stands for, or -1. From the labels (ground_truth_proposals, teacher forcing) or from the detector
+             (cage/models/instance2d.py, then match_proposals).
+DATA OUT
+  frustums   xyz [N, M, 3] frustum frame; features [N, M, 4] (r, g, b, mask probability); valid [N, M];
+             pixel_index [N, M] flat index y * W + x of each point's pixel; angle [N]; batch_idx [N];  M = 1,024
+  labels     [N, M] 1 object / 0 background / -1 ignored        (frustum_labels, for the segmentation loss)
+  targets    the matched 3D box in the frustum frame, encoded   (box_targets, for the box loss)
+tests/test_walkthrough_frustum.py prints every one of these on a synthetic scene; run it with  pytest -s.
 """
 import torch
 import torch.nn.functional as F

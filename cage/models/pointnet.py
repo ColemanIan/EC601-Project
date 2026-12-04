@@ -107,7 +107,7 @@ def select_object_points(xyz, foreground, valid, centroid, count=NUM_OBJECT_POIN
 
 
 class FrustumNets(nn.Module):
-    """Segmentation, T-Net and box network for one track.
+    """Segmentation, T-Net and box network of the CAGE model.
 
     templates [k, 3]: the mean (l, w, h) of each class (configs/size_templates_<dataset>.json), stored as a buffer so
     it is saved in the checkpoint with the weights that were trained against it.

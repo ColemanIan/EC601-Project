@@ -7,8 +7,11 @@ Three kinds of file are read:
                 loaded one at a time by name, so a stage can take the detector from one run and the frustum
                 networks from another.
   moge2         MoGe's model.pt: {"model_config": ..., "model": state_dict}. Read by MoGe2.from_checkpoint.
-  total3d_mesh  Total3D's checkpoint: {"model_state_dict": ...} whose mesh network's keys start with
-                "mesh_reconstruction." (and "module." when it was saved from nn.DataParallel).
+  total3d_mesh  Total3D's checkpoint, written by its CheckpointIO (total3d/net_utils/utils.py):
+                {"net": state_dict, "epoch": ..., "min_loss": ..., and in training files "optimizer", "scheduler"}.
+                The mesh network's keys start with "mesh_reconstruction."; a "module." segment appears in keys of
+                networks saved from inside nn.DataParallel. Both the full pretrained model and the separate
+                pretrained Mesh Generation Net of Total3D's README have this layout.
 
 The functions on dictionaries of keys (strip_prefix, branch_state, key_differences) are plain Python and are tested
 without PyTorch.
@@ -16,6 +19,7 @@ without PyTorch.
 from pathlib import Path
 
 TOTAL3D_MESH_PREFIX = "mesh_reconstruction."
+STATE_KEYS = ("model", "net", "model_state_dict", "state_dict")      # where checkpoints of different origins keep weights
 
 
 def strip_prefix(state, prefix):
@@ -28,10 +32,26 @@ def branch_state(state, branch):
     return strip_prefix(state, branch + ".")
 
 
+def without_data_parallel(key):
+    """Remove every "module." segment that nn.DataParallel adds: "module.a.module.b" -> "a.b". No CAGE or Total3D
+    layer is named "module", so nothing else is removed."""
+    return ".".join(part for part in key.split(".") if part != "module")
+
+
+def state_of(checkpoint):
+    """The state_dict inside a loaded checkpoint file, whichever of STATE_KEYS holds it (or the file itself, when it
+    is a bare state_dict)."""
+    for key in STATE_KEYS:
+        if key in checkpoint:
+            return checkpoint[key]
+    if all(hasattr(value, "shape") for value in checkpoint.values()):
+        return checkpoint
+    raise KeyError(f"no weights found: the file's top-level keys are {list(checkpoint)}, none of {STATE_KEYS}")
+
+
 def total3d_mesh_state(state):
     """Total3D's state_dict -> the mesh network's entries under MeshNet's key names."""
-    mesh = strip_prefix(state, TOTAL3D_MESH_PREFIX)
-    return strip_prefix(mesh, "module.") if any(key.startswith("module.") for key in mesh) else mesh
+    return strip_prefix({without_data_parallel(key): value for key, value in state.items()}, TOTAL3D_MESH_PREFIX)
 
 
 def key_differences(expected, found):
@@ -70,7 +90,7 @@ def load_init(model, entry, file):
     source = entry.get("source", "cage")
     checkpoint = torch.load(file, map_location="cpu", weights_only=source == "cage")
     if source == "total3d_mesh":
-        load_strict(model.mesh, total3d_mesh_state(checkpoint["model_state_dict"]), f"{file} -> mesh")
+        load_strict(model.mesh, total3d_mesh_state(state_of(checkpoint)), f"{file} -> mesh")
         return ["mesh"]
     for branch in entry["branches"]:
         load_strict(getattr(model, branch), branch_state(checkpoint["model"], branch), f"{file} -> {branch}")

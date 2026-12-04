@@ -12,8 +12,18 @@ import torch
 
 
 def nearest_squared(a, b):
-    """a [N, P, 3], b [N, Q, 3] -> [N, P]: squared distance from each point of a to its nearest point of b."""
-    return torch.cdist(a.float(), b.float()).min(dim=2).values ** 2
+    """a [N, P, 3], b [N, Q, 3] -> [N, P]: squared distance from each point of a to its nearest point of b.
+
+    |a - b|^2 is computed as |a|^2 + |b|^2 - 2 a.b, one matrix product for all pairs. That subtraction loses
+    precision when the points are far from the origin (camera-frame objects 10 m away: |a|^2 ~ 100, so float32
+    rounding is ~1e-5 m^2, a 3 mm error). Distances do not change when both sets move together, so both are first
+    moved by the mean of b, which brings |a|^2 down to the object's own size. No square root is taken, so the
+    gradient stays finite when a point lies exactly on the other set.
+    """
+    origin = b.mean(dim=1, keepdim=True).detach()
+    a, b = a - origin, b - origin
+    squared = (a * a).sum(dim=-1)[:, :, None] + (b * b).sum(dim=-1)[:, None, :] - 2.0 * a @ b.transpose(1, 2)
+    return squared.clamp(min=0.0).min(dim=2).values
 
 
 def chamfer(a, b):

@@ -86,7 +86,8 @@ def joint_terms(out, batch):
     """Unweighted joint terms for one scene batch -> {name: scalar}; a term is absent when its inputs are.
 
       joint_box2d          box2d_loss over the proposals matched to a labeled object
-      joint_physical       mean squared physical_violation of the predicted boxes against the PREDICTED room
+      joint_physical       mean squared physical_violation of the predicted boxes against the PREDICTED room, over the
+                           objects of images with a labeled room (an outdoor image has no room to stay inside)
       joint_scene_mesh     scene_mesh_loss            joint_mesh_frustum     mesh_frustum_loss
     """
     terms = {}
@@ -101,7 +102,9 @@ def joint_terms(out, batch):
         true_boxes = torch.stack([batch["boxes2d"][i][j] for i, j in zip(b.tolist(), match[matched].tolist())])
         terms["joint_box2d"] = box2d_loss(out["boxes3d"][matched], out["R_gravity"][b], out["K"][b], size[:, 0], size[:, 1], true_boxes)
     if "boxes3d" in out and "layout_box" in out:
-        terms["joint_physical"] = physical_violation(out["boxes3d"], out["layout_box"][image]).pow(2).mean()
+        in_room = torch.tensor([batch["layout"][b] is not None for b in image.tolist()], dtype=torch.bool, device=image.device)
+        if in_room.any():
+            terms["joint_physical"] = physical_violation(out["boxes3d"][in_room], out["layout_box"][image[in_room]]).pow(2).mean()
     if "mesh_camera" in out:
         rows = out["mesh_rows"]
         observed, observed_valid = observed_object_points(batch, proposals, rows)

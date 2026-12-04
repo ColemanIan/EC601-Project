@@ -4,17 +4,16 @@ CAGE is trained in stages. A stage says which branches exist, which of their par
 branches that are absent or frozen (teacher forcing), which losses are summed, and where the starting weights come
 from. Everything a stage does is in its file; scripts/train.py has no per-stage code.
 
-  name: frustum_gt_sunrgbd            the run folder is $CAGE_RUNS/<name>/
-  track: indoor                       indoor (sunrgbd, pix3d) or outdoor (kitti)
+  name: stage2_frustum_labeled        the run folder is $CAGE_RUNS/<name>/
   data:
-    scenes: {dataset: sunrgbd, extra: [], batch_size: 4, weight: 3}       images per step; optional
+    scenes: {dataset: sunrgbd, extra: [kitti_object], batch_size: 4, weight: 3}   images per step; `extra` datasets are mixed in
     shapes: {batch_size: 32, occlude: false, weight: 1}                   pix3d crops per step; optional
     point_source: null                moge2 or moge3: also load that model's cached prediction for every image
   model:
     branches: [frustum]               which of geometry, detector, frustum, layout, mesh are built
     num_tokens: 1200                  MoGe's token count (image resolution inside the encoder)
     init:                             weights loaded before the first step, in order
-      - {branches: [detector], file: $CAGE_RUNS/detector_sunrgbd/last.pt}
+      - {branches: [detector], file: $CAGE_RUNS/stage1_detector/last.pt}
   sources: {points: gt, intrinsics: gt, gravity: gt, boxes: gt_jitter, placement: null}     see cage/models/scene.py
   trainable: [frustum]                parameter-name prefixes that learn; everything else is frozen
   frozen_batchnorm: []                trainable parts whose BatchNorm statistics must not move
@@ -56,7 +55,6 @@ def check_stage(stage, for_training=True):
     scenes, shapes = stage["data"].get("scenes"), stage["data"].get("shapes")
     need = lambda condition, message: problems.append(message) if not condition else None
 
-    need(stage.get("track") in ("indoor", "outdoor"), "track must be indoor or outdoor")
     need(branches and set(branches) <= set(BRANCHES), f"model.branches must be a non-empty subset of {BRANCHES}")
     for key, value in sources.items():
         need(key in SOURCE_CHOICES and value in SOURCE_CHOICES.get(key, ()), f"sources.{key} = {value!r} is not one of {SOURCE_CHOICES.get(key)}")
@@ -82,7 +80,6 @@ def check_stage(stage, for_training=True):
     need(sources["placement"] is None or sources["boxes"] is not None, "sources.placement needs sources.boxes")
     need(sources["points"] not in ("moge2", "moge3") or stage["data"].get("point_source") == sources["points"],
          "sources.points = moge2/moge3 needs data.point_source set to the same name")
-    need(stage["track"] == "indoor" or not ({"layout", "mesh"} & set(branches)) and not shapes, "layout, mesh and shapes exist only on the indoor track")
     if for_training:
         need(scenes or shapes, "data needs scenes, shapes or both")
         # a loss group must have something to compare
@@ -113,7 +110,7 @@ def load_stage(path, for_training=True):
     stage = yaml.safe_load(Path(path).read_text())
     for key, default in DEFAULTS.items():
         stage[key] = {**default, **stage[key]} if isinstance(default, dict) and key in stage else stage.get(key, default)
-    for key in ("name", "track") + (("optimizer", "schedule") if for_training else ()):
+    for key in ("name",) + (("optimizer", "schedule") if for_training else ()):
         if key not in stage:
             raise ValueError(f"{path}: missing key '{key}'")
     stage.setdefault("optimizer", {})

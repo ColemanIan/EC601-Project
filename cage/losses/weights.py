@@ -6,7 +6,7 @@ can be checked without PyTorch. The functions that compute the terms are in cage
 
 Where the default weights come from:
   det_*        torchvision's Mask R-CNN losses, 1 each
-  pointmap_*   MoGe-2's training configuration (moge/configs/train/v2.json), 1 each
+  pointmap_*   MoGe-2's training configuration (moge/configs/train/v2.json): global and edge 1, scale and mask 0.1
   seg ... corner   Frustum PointNets' get_loss: box terms 1, residuals 20, corner 10
   mask_consistency CAGE's own, 1
   layout_*     Total3D's PoseLoss: classification 1, regression 10 (cls_reg_ratio)
@@ -16,7 +16,7 @@ Where the default weights come from:
 """
 GROUPS = {
     "detector": {"det_classifier": 1.0, "det_box_reg": 1.0, "det_mask": 1.0, "det_objectness": 1.0, "det_rpn_box_reg": 1.0},
-    "pointmap": {"pointmap_global": 1.0, "pointmap_edge": 1.0, "pointmap_scale": 1.0, "pointmap_mask": 1.0},
+    "pointmap": {"pointmap_global": 1.0, "pointmap_edge": 1.0, "pointmap_scale": 0.1, "pointmap_mask": 0.1},
     "frustum": {"seg": 1.0, "center": 1.0, "stage1_center": 1.0, "heading_class": 1.0, "heading_residual": 20.0,
                 "size_class": 1.0, "size_residual": 20.0, "corner": 10.0},
     "consistency": {"mask_consistency": 1.0},
